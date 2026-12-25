@@ -54,6 +54,17 @@ else
     exit 1
 fi
 
+OPENJDK_HOME="$(brew --prefix openjdk)"
+JAVAC_BIN="$OPENJDK_HOME/bin/javac"
+JAR_BIN="$OPENJDK_HOME/bin/jar"
+
+for tool in "$JAVAC_BIN" "$JAR_BIN"; do
+    if [[ ! -x "$tool" ]]; then
+        echo "ERROR: $tool is not available."
+        exit 1
+    fi
+done
+
 if ! m68k-elf-gcc -print-multi-lib | grep -q 'm68000'; then
     echo "ERROR: M68K GCC does not report 68000 support."
     exit 1
@@ -96,6 +107,42 @@ fi
 
 cp "$BINTOS_BIN" "$SGDK_BIN/bintos"
 chmod +x "$SGDK_BIN/bintos"
+
+echo "Building xgmtool..."
+
+cmake \
+    -S "$SGDK_DIR/tools/xgmtool" \
+    -B "$BUILD_DIR/xgmtool" \
+    -DCMAKE_BUILD_TYPE=Release
+
+cmake --build "$BUILD_DIR/xgmtool" --parallel
+
+XGMTOOL_BIN="$(find "$BUILD_DIR/xgmtool" -type f -name xgmtool -perm -111 -print -quit)"
+
+if [[ -z "$XGMTOOL_BIN" ]]; then
+    echo "ERROR: xgmtool executable not found after build."
+    exit 1
+fi
+
+cp "$XGMTOOL_BIN" "$SGDK_BIN/xgmtool"
+chmod +x "$SGDK_BIN/xgmtool"
+
+echo "Building xgm2tool..."
+
+XGM2TOOL_CLASSES="$BUILD_DIR/xgm2tool/classes"
+mkdir -p "$XGM2TOOL_CLASSES"
+find "$XGM2TOOL_CLASSES" -mindepth 1 -delete
+
+find \
+    "$SGDK_DIR/tools/commons/src" \
+    "$SGDK_DIR/tools/xgm2tool/src" \
+    -type f -name '*.java' -print0 |
+    xargs -0 "$JAVAC_BIN" -d "$XGM2TOOL_CLASSES"
+
+"$JAR_BIN" cfe \
+    "$SGDK_BIN/xgm2tool.jar" \
+    sgdk.xgm2tool.Launcher \
+    -C "$XGM2TOOL_CLASSES" .
 
 cd "$SGDK_DIR"
 
